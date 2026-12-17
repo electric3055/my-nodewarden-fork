@@ -16,14 +16,24 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           CURRENT_VER="v$(jq -r '.version' package.json)"
-          RELEASE_JSON=$(curl -sS https://api.github.com/repos/shuaiplus/nodewarden/releases/latest)
-          LATEST_TAG=$(echo "$RELEASE_JSON" | jq -r '.tag_name')
-          RELEASE_NAME=$(echo "$RELEASE_JSON" | jq -r '.name')
-          RELEASE_URL=$(echo "$RELEASE_JSON" | jq -r '.html_url')
+          RELEASE_JSON=$(curl -sSf \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/shuaiplus/nodewarden/releases/latest)
+
+          LATEST_TAG=$(echo "$RELEASE_JSON" | jq -r '.tag_name // empty')
+          RELEASE_NAME=$(echo "$RELEASE_JSON" | jq -r '.name // empty')
+          RELEASE_URL=$(echo "$RELEASE_JSON" | jq -r '.html_url // empty')
           DEPLOY_URL="${{ github.server_url }}/${{ github.repository }}/actions/workflows/sync-and-deploy.yml"
+
+          if [ -z "$LATEST_TAG" ]; then
+            echo "Failed to fetch a valid release tag from GitHub API."
+            exit 1
+          fi
 
           echo "Current: ${CURRENT_VER} | Latest upstream: ${LATEST_TAG}"
 
@@ -35,7 +45,7 @@ jobs:
           TEXT=$(printf "🔔 <b>New NodeWarden Release Available</b>\n<b>Latest:</b> <code>%s</code> (%s)\n<b>Installed:</b> <code>%s</code>\n\n📄 <a href=\"%s\">Read Release Notes</a>\n🚀 <a href=\"%s\">1-Click Deploy in GitHub Actions</a>" \
             "$LATEST_TAG" "$RELEASE_NAME" "$CURRENT_VER" "$RELEASE_URL" "$DEPLOY_URL")
 
-          curl -sS -f -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+          curl -sSf -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
             -d chat_id="${CHAT_ID}" \
             -d parse_mode="HTML" \
             --data-urlencode text="${TEXT}" \
